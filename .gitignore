@@ -1,0 +1,15 @@
+# Personal setup notes (contain device serial and local paths) - kept local only
+README.txt
+
+# Captures and logs
+*.iq
+*.cu8
+*.cs8
+*.raw
+*.log
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
