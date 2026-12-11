@@ -2,10 +2,22 @@
 # Run as Administrator from PowerShell.
 # Attaches HackRF to WSL, starts readsb, launches Virtual Radar Server and map.
 
+#Requires -RunAsAdministrator
+
 # --- Config ---
 $VRS_PATH = "C:\Program Files (x86)\VirtualRadar\VirtualRadar.exe"
 $MAP_URL  = "http://127.0.0.1/VirtualRadar"
 $SBS_PORT = 30003
+
+# --- Preflight checks ---
+if (-not (Get-Command usbipd -ErrorAction SilentlyContinue)) {
+    Write-Error "usbipd not found. Install it with: winget install --exact dorssel.usbipd-win (then reboot)."
+    exit 1
+}
+if (-not (Test-Path $VRS_PATH)) {
+    Write-Error "Virtual Radar Server not found at $VRS_PATH. Install it or edit `$VRS_PATH at the top of this script."
+    exit 1
+}
 
 function Get-HackRFBusId {
     $list = usbipd list 2>&1
@@ -37,14 +49,30 @@ if ($wslRunning -ne "ok") {
     Start-Sleep -Seconds 6
 }
 
+# --- Check readsb is built ---
+wsl -e bash -c "test -x ~/readsb/readsb"
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "readsb not found at ~/readsb/readsb in WSL. Run setup-readsb.sh inside WSL first."
+    exit 1
+}
+
 # --- Write launcher script ---
 Write-Host "[*] Writing launcher script..."
-wsl -e bash -c "printf '#!/bin/bash\ncd ~/readsb\n./readsb --device-type hackrf --net --net-sbs-port $SBS_PORT --quiet\necho\necho --- readsb exited ---\nbash' > /home/reagan/launch-readsb.sh && chmod +x /home/reagan/launch-readsb.sh"
+wsl -e bash -c "printf '#!/bin/bash\ncd ~/readsb\n./readsb --device-type hackrf --net --net-sbs-port $SBS_PORT --quiet\necho\necho --- readsb exited ---\nbash' > ~/launch-readsb.sh && chmod +x ~/launch-readsb.sh"
 
 # --- Attach HackRF ---
 $busid = Get-HackRFBusId
 Write-Host "[*] Attaching HackRF at busid $busid to WSL..."
-usbipd bind --busid $busid 2>&1 | Out-Null
+# Share the device if it isn't already (needed once, and again after a usbipd reinstall)
+$state = (usbipd list 2>&1 | Select-String "1d50:6089").Line
+if ($state -match "Not shared") {
+    Write-Host "[*] HackRF not shared yet; binding..."
+    $bind = usbipd bind --busid $busid 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to share (bind) HackRF. Output: $bind"
+        exit 1
+    }
+}
 Start-Sleep -Seconds 1
 $attach = usbipd attach --wsl --busid $busid 2>&1
 if ($LASTEXITCODE -ne 0) {
@@ -56,7 +84,7 @@ Start-Sleep -Seconds 2
 
 # --- Launch readsb ---
 Write-Host "[*] Starting readsb in WSL..."
-Start-Process "cmd.exe" -ArgumentList "/k wsl bash /home/reagan/launch-readsb.sh" -WindowStyle Normal
+Start-Process "cmd.exe" -ArgumentList "/k wsl bash ~/launch-readsb.sh" -WindowStyle Normal
 Start-Sleep -Seconds 5
 
 # --- Launch Virtual Radar Server ---
