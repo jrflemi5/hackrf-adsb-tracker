@@ -4,6 +4,10 @@ A one-command ADS-B receiver that turns a **HackRF One** on a Windows PC into a 
 
 Every session, `start-adsb.ps1` hands the HackRF over to WSL2, starts the [readsb](https://github.com/wiedehopf/readsb) decoder on 1090 MHz, and feeds the decoded messages to [Virtual Radar Server](https://www.virtualradarserver.co.uk/) (VRS), which draws the map in your browser.
 
+![Virtual Radar Server map of the Phoenix area showing live aircraft decoded from a HackRF One](docs/images/map.png)
+
+*Live aircraft over the Phoenix area, received with the HackRF One. An Ameriflight EMB-120 is selected.*
+
 ## How it works
 
 ```
