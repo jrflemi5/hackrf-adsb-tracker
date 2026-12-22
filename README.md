@@ -4,6 +4,8 @@ A one-command ADS-B receiver that turns a **HackRF One** on a Windows PC into a 
 
 Every session, `start-adsb.ps1` hands the HackRF over to WSL2, starts the [readsb](https://github.com/wiedehopf/readsb) decoder on 1090 MHz, and feeds the decoded messages to [Virtual Radar Server](https://www.virtualradarserver.co.uk/) (VRS), which draws the map in your browser.
 
+An optional logger, `integrity_logger.py`, records how much each aircraft trusts its own GPS position, as a first step toward detecting GPS interference.
+
 ![Virtual Radar Server map of the Phoenix area showing live aircraft decoded from a HackRF One](docs/images/map.png)
 
 *Live aircraft over the Phoenix area, received with the HackRF One. An Ameriflight EMB-120 is selected.*
@@ -28,6 +30,7 @@ Every session, `start-adsb.ps1` hands the HackRF over to WSL2, starts the [reads
 - **USB passthrough:** [usbipd-win](https://github.com/dorssel/usbipd-win) shares the HackRF (USB ID `1d50:6089`) with WSL2. The script detaches and re-attaches it on every run so a stale attachment from an earlier session can't break this one.
 - **Decoder:** readsb, built with HackRF support (`make RTLSDR=no HACKRF=yes`), puts out SBS-format messages on TCP port 30003.
 - **Display:** VRS reads the SBS feed and serves the map.
+- **Integrity logging:** the SBS feed doesn't carry GPS quality scores, so readsb also writes JSON to `~/readsb-json` in WSL. `integrity_logger.py` samples it every 5 seconds into SQLite.
 
 ## Requirements
 
@@ -127,14 +130,34 @@ Press Ctrl+C to stop. To see what has been logged:
 wsl python3 integrity_logger.py --summary
 ```
 
-An airborne aircraft is flagged when NIC is below 7, NACp is below 8, or readsb reports that it lost GPS. Several aircraft flagged at once triggers a possible-interference alert. One flagged aircraft usually just has faulty equipment. The log is stored in WSL at `~/adsb-integrity/integrity.db`, outside this repo.
+Example from a four-minute run in the Phoenix area, with healthy GPS and nothing flagged:
+
+```
+260 samples from 9 aircraft, 2026-12-21 20:35 to 2026-12-21 20:39
+
+nic (airborne)
+  none  28
+     8  232
+
+nac_p (airborne)
+  none  19
+     8  13
+    10  228
+
+Most degraded aircraft (near 100% often means faulty equipment)
+  none
+```
+
+`none` in the score lists means readsb had no current value for that aircraft.
+
+An airborne aircraft is flagged when NIC is below 7, NACp is below 8, or readsb reports that it lost GPS. Three or more flagged at once triggers a possible-interference alert (change this with `--cluster`). The alert has been tested with simulated aircraft only, not real interference. One flagged aircraft usually just has faulty equipment. The log is stored in WSL at `~/adsb-integrity/integrity.db`, outside this repo.
 
 ### What the script does
 
 1. Checks that it's running as Administrator, that usbipd and VRS are installed, and that the HackRF is plugged in.
 2. Detaches the HackRF from WSL, in case a previous session left it attached.
 3. Makes sure WSL is running and that readsb is built.
-4. Writes `~/launch-readsb.sh` in WSL.
+4. Writes `~/launch-readsb.sh` in WSL, which also creates `~/readsb-json` for the logger.
 5. Shares (binds) the HackRF if it isn't already, then attaches it to WSL.
 6. Starts readsb in its own window, launches VRS, and opens the map.
 
@@ -162,6 +185,7 @@ Problems are grouped by the stage where they show up.
 | `Device is not shared; run 'usbipd bind'` | The device was never shared, or sharing was reset (a usbipd reinstall does this) | The script now binds automatically. To do it by hand: `usbipd bind --busid <BUSID>` in an **Admin** window |
 | `usbipd bind` says the device is in use | A Windows program, such as SDR++ or SDR#, has the HackRF open | Close the other SDR software. As a last resort, `usbipd bind --busid <BUSID> --force`, then unplug and replug |
 | `usbipd attach` hangs or times out | The Windows Firewall is blocking usbipd's port 3240 | As Admin: `New-NetFirewallRule -DisplayName "usbipd" -Direction Inbound -Protocol TCP -LocalPort 3240 -Action Allow`. With mirrored networking you may also need the Hyper-V firewall rule: `New-NetFirewallHyperVRule -Name "usbipd" -DisplayName "usbipd" -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 3240 -Action Allow` |
+| `Networking mode 'none' is not supported` | WSL started without a network, usually because mirrored mode failed to start | Run `wsl --shutdown`, wait 10 seconds, then check that `wsl -e wslinfo --networking-mode` prints `mirrored`. If it still prints `none`, check `.wslconfig`, disconnect any VPN, or reboot |
 | Attach succeeds, but readsb says `HackRF not found` | The attachment dropped, or WSL lost the device | Detach and re-attach: `usbipd detach --busid <BUSID>`, then `usbipd attach --wsl --busid <BUSID>`. Check with `hackrf_info` in WSL |
 | Windows SDR software can't see the HackRF | It's still attached to WSL | `usbipd detach --busid <BUSID>`, or unplug and replug it |
 
@@ -182,6 +206,13 @@ Problems are grouped by the stage where they show up.
 | Map page doesn't load | Wrong URL, or VRS isn't running | Use `http://127.0.0.1/VirtualRadar`, not `localhost:8080`. Make sure the VRS window is open |
 | Map loads but is empty while `nc` shows `MSG,` lines | VRS isn't connected to the feed, or it's set to the wrong format | Check the receiver settings in step 4. Restart VRS |
 | Aircraft appear but have no position | Some aircraft send Mode S without ADS-B position reports, or the signal is weak | Normal for some traffic. Better antenna placement helps |
+
+### Integrity logger
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `No fresh data from readsb` | The tracker isn't running, or readsb was started without JSON output | Close the readsb window and run `start-adsb.ps1` again |
+| It prints nothing after `Ctrl+C to stop` | No aircraft has weak scores | Normal. Use `--summary` to confirm that samples are being saved |
 
 ### Still stuck?
 
