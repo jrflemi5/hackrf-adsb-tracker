@@ -112,6 +112,23 @@ Save, then check that the main VRS window shows the feed as **Connected** while 
 
 To stop, close the readsb window and exit VRS.
 
+### Log GPS integrity scores
+
+Aircraft broadcast how much they trust their own GPS position (NIC and NACp). `integrity_logger.py` records those scores so drops can be spotted. With the tracker running, open a second PowerShell window (no admin needed):
+
+```powershell
+cd "<path to this repo>"
+wsl python3 integrity_logger.py
+```
+
+Press Ctrl+C to stop. To see what has been logged:
+
+```powershell
+wsl python3 integrity_logger.py --summary
+```
+
+An airborne aircraft is flagged when NIC is below 7, NACp is below 8, or readsb reports that it lost GPS. Several aircraft flagged at once triggers a possible-interference alert. One flagged aircraft usually just has faulty equipment. The log is stored in WSL at `~/adsb-integrity/integrity.db`, outside this repo.
+
 ### What the script does
 
 1. Checks that it's running as Administrator, that usbipd and VRS are installed, and that the HackRF is plugged in.
@@ -184,5 +201,5 @@ ls -l ~/readsb/readsb
 
 ## Roadmap
 
-- Log ADS-B NIC/NACp integrity fields to detect GPS interference
+- Map logged NIC/NACp drops by area and tune the GPS interference alert against a local baseline
 - Kalman-filter track smoothing on the decoded positions

@@ -58,7 +58,7 @@ if ($LASTEXITCODE -ne 0) {
 
 # --- Write launcher script ---
 Write-Host "[*] Writing launcher script..."
-wsl -e bash -c "printf '#!/bin/bash\ncd ~/readsb\n./readsb --device-type hackrf --net --net-sbs-port $SBS_PORT --quiet\necho\necho --- readsb exited ---\nbash' > ~/launch-readsb.sh && chmod +x ~/launch-readsb.sh"
+wsl -e bash -c "printf '#!/bin/bash\nmkdir -p ~/readsb-json\ncd ~/readsb\n./readsb --device-type hackrf --net --net-sbs-port $SBS_PORT --write-json ~/readsb-json --quiet\necho\necho --- readsb exited ---\nbash' > ~/launch-readsb.sh && chmod +x ~/launch-readsb.sh"
 
 # --- Attach HackRF ---
 $busid = Get-HackRFBusId
