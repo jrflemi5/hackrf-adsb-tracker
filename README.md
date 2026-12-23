@@ -152,6 +152,17 @@ Most degraded aircraft (near 100% often means faulty equipment)
 
 An airborne aircraft is flagged when NIC is below 7, NACp is below 8, or readsb reports that it lost GPS. Three or more flagged at once triggers a possible-interference alert (change this with `--cluster`). The alert has been tested with simulated aircraft only, not real interference. One flagged aircraft usually just has faulty equipment. The log is stored in WSL at `~/adsb-integrity/integrity.db`, outside this repo.
 
+### Check receiver health and track age
+
+A map can look fine while its data is old. `status_page.py` shows whether the receiver is hearing anything and how old each aircraft's last position is. With the tracker running, open a second PowerShell window (no admin needed):
+
+```powershell
+cd "<path to this repo>"
+wsl python3 status_page.py
+```
+
+Then open `http://127.0.0.1:8070`. It tells apart a decoder that has stopped and one that is running but hearing nothing, such as with a disconnected antenna. Position ages keep counting in both cases. It is served only on this computer. Press Ctrl+C to stop.
+
 ### What the script does
 
 1. Checks that it's running as Administrator, that usbipd and VRS are installed, and that the HackRF is plugged in.

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receiver status</title>
+<style>
+:root { color-scheme: light dark; --bg:#eef2f5; --ink:#14222e; --soft:#4d6070; --line:#c5d0d9; --bar:#2f6f9f; --ok:#1d7045; --warn:#8f5200; --bad:#b3261e; }
+@media (prefers-color-scheme: dark) { :root { --bg:#13202b; --ink:#e6edf3; --soft:#9db0bf; --line:#2d4152; --bar:#64a8d8; --ok:#69c796; --warn:#eab04f; --bad:#ff9086; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 "Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+main { max-width:1080px; margin:0 auto; padding:28px 24px 56px; }
+h1 { font-size:34px; line-height:1.15; margin:0; font-weight:650; }
+h2 { font-size:20px; margin:36px 0 4px; }
+p { margin:6px 0 0; color:var(--soft); max-width:70ch; }
+.live { color:var(--ok); } .quiet,.starting { color:var(--warn); } .stopped,.missing,.offline { color:var(--bad); }
+dl { display:flex; flex-wrap:wrap; gap:16px 44px; margin:26px 0 0; }
+dt { color:var(--soft); font-size:14px; } dd { margin:0; font-size:22px; font-weight:600; }
+svg { display:block; width:100%; height:90px; margin-top:12px; border-bottom:1px solid var(--line); }
+rect { fill:var(--bar); }
+.ends { display:flex; justify-content:space-between; color:var(--soft); font-size:14px; }
+.scroll { overflow-x:auto; margin-top:12px; }
+table { border-collapse:collapse; width:100%; min-width:720px; }
+th { text-align:left; font-weight:600; font-size:14px; color:var(--soft); }
+th,td { padding:8px 16px 8px 0; border-bottom:1px solid var(--line); white-space:nowrap; }
+.n { text-align:right; }
+tr.stale td:not(.age), tr.stopped td:not(.age) { opacity:.5; }
+.current .age { color:var(--ok); } .aging .age { color:var(--warn); } .stale .age { color:var(--bad); }
+.weak { color:var(--warn); } .lost { color:var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="state" role="status">Connecting</h1>
+  <p id="detail"></p>
+  <dl>
+    <div><dt>Messages per second</dt><dd id="rate"></dd></div>
+    <div><dt>Median signal</dt><dd id="signal"></dd></div>
+    <div><dt>Noise</dt><dd id="noise"></dd></div>
+    <div><dt>Current positions</dt><dd id="count"></dd></div>
+  </dl>
+  <h2>Messages, last 10 minutes</h2>
+  <svg id="chart" viewBox="0 0 600 90" preserveAspectRatio="none" role="img" aria-label="Messages per second over the last 10 minutes"></svg>
+  <div class="ends"><span>10 min ago</span><span id="peak"></span><span>Now</span></div>
+  <h2>Aircraft</h2>
+  <p>Position age is the time since the last position report. Under 15 seconds is current, and over 60 seconds is stale. Aircraft leave the list 5 minutes after their last message.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Flight</th><th>ICAO</th><th>Position age</th><th class="n">Altitude</th><th class="n">Speed</th><th class="n">Signal</th><th>GPS quality</th><th>Source</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const span = (s) => s < 60 ? `${Math.floor(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min ${Math.floor(s % 60)} s` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+const show = (v, unit, d = 0) => v === null || v === undefined ? "–" : typeof v === "number" ? `${v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}${unit}` : v;
+const STATES = {
+  live: () => ["Receiving", "The decoder is running and hearing aircraft."],
+  starting: () => ["Listening", "The decoder is running. No messages yet."],
+  quiet: (d) => ["Nothing heard" + (d.quiet === null ? "" : ` for ${span(d.quiet)}`), "The decoder is running but no messages are arriving. Check the antenna, or there may be no aircraft in range."],
+  stopped: (d) => [`Decoder stopped ${span(d.file_age)} ago`, "The aircraft below are the last ones heard, and their ages are still counting. Run start-adsb.ps1 again."],
+  missing: () => ["No decoder data", "readsb has not written any data yet. Run start-adsb.ps1 first."],
+};
+const GPS = { ok: "Good", weak: "Weak", lost: "Lost" }, AGE = { current: "Current", aging: "Aging", stale: "Stale", none: "No position" };
+
+function draw(d) {
+  const [title, detail] = STATES[d.state](d);
+  if ($("state").textContent !== title) $("state").textContent = title;
+  $("state").className = d.state; $("detail").textContent = detail; document.title = `${title} | Receiver status`;
+  $("rate").textContent = show(d.rate, "", d.rate !== null && d.rate < 10 ? 1 : 0);
+  $("signal").textContent = show(d.signal, " dBFS", 1); $("noise").textContent = show(d.noise, " dBFS", 1);
+  const withPos = d.tracks.filter((t) => t.state !== "none");
+  $("count").textContent = `${d.tracks.filter((t) => t.state === "current").length} of ${withPos.length}`;
+  const top = Math.max(1, ...d.history.map((v) => v || 0));
+  $("chart").innerHTML = d.history.map((v, i) => v ? `<rect x="${i * 10 + 1}" width="8" y="${90 - v / top * 88}" height="${v / top * 88}"/>` : "").join("");
+  $("peak").textContent = d.history.some((v) => v) ? `Peak ${show(top, " per second", top < 10 ? 1 : 0)}` : "";
+  $("rows").replaceChildren(...(d.tracks.length ? d.tracks.map((t) => {
+    const tr = document.createElement("tr"); tr.className = t.state;
+    // Callsigns come over the air, so they are only ever set as text.
+    const cells = [[t.flight || "–"], [t.hex.toUpperCase()], [t.pos_age === null ? AGE.none : `${AGE[t.state]}, ${span(t.pos_age)}`, "age"],
+      [t.alt === "ground" ? "Ground" : show(t.alt, " ft"), "n"], [show(t.speed, " kt"), "n"], [show(t.rssi, " dBFS", 1), "n"], [GPS[t.gps] || "–", t.gps || ""], [t.source]];
+    for (const [text, cls] of cells) { const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; tr.append(td); }
+    return tr;
+  }) : [Object.assign(document.createElement("tr"), { innerHTML: '<td colspan="8">No aircraft right now.</td>' })]));
+}
+async function tick() {
+  try { draw(await (await fetch("status.json", { cache: "no-store", signal: AbortSignal.timeout(4000) })).json()); }
+  catch { $("state").textContent = "Status page stopped"; $("state").className = "offline"; $("detail").textContent = "Everything below is out of date. Start status_page.py again."; document.title = "Status page stopped"; }
+  setTimeout(tick, 1000);
+}
+tick();
+</script>
+</body>
+</html>
